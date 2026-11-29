@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>随机短视频</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+
+        html, body {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #000;
+            overflow: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", sans-serif;
+        }
+
+        .app-container {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            max-width: 480px;
+            margin: 0 auto;
+            background: #000;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        /* 顶部状态提示 */
+        .top-bar {
+            position: absolute;
+            top: max(16px, env(safe-area-inset-top));
+            left: 0;
+            width: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 20;
+            pointer-events: none;
+        }
+
+        .status-badge {
+            background: rgba(0, 0, 0, 0.6);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            padding: 6px 14px;
+            border-radius: 20px;
+            font-size: 12px;
+            color: #fff;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            opacity: 0;
+            transform: translateY(-8px);
+            transition: opacity 0.3s ease, transform 0.3s ease;
+        }
+
+        .status-badge.show {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        /* 加载遮罩 */
+        .loading-mask {
+            position: absolute;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.7);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 30;
+            gap: 12px;
+            pointer-events: none;
+        }
+
+        .spinner {
+            width: 36px;
+            height: 36px;
+            border: 3px solid rgba(255, 255, 255, 0.15);
+            border-top-color: #3b82f6;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .loading-text {
+            color: #ddd;
+            font-size: 13px;
+        }
+
+        /* 暂停/播放大图标 */
+        .center-play-btn {
+            position: absolute;
+            width: 72px;
+            height: 72px;
+            background: rgba(0, 0, 0, 0.55);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border-radius: 50%;
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 35;
+            cursor: pointer;
+            border: 2px solid rgba(255, 255, 255, 0.35);
+            pointer-events: auto;
+        }
+
+        .center-play-btn::after {
+            content: '';
+            display: block;
+            width: 0;
+            height: 0;
+            border-style: solid;
+            border-width: 12px 0 12px 22px;
+            border-color: transparent transparent transparent #ffffff;
+            margin-left: 5px;
+        }
+
+        /* 右侧操作栏 */
+        .side-actions {
+            position: absolute;
+            right: 14px;
+            bottom: calc(max(20px, env(safe-area-inset-bottom)) + 25px);
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            z-index: 25;
+            align-items: center;
+            pointer-events: auto;
+        }
+
+        .action-btn {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 3px;
+            background: transparent;
+            border: none;
+            cursor: pointer;
+            outline: none;
+        }
+
+        .icon-box {
+            width: 46px;
+            height: 46px;
+            background: rgba(255, 255, 255, 0.18);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 19px;
+            color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            transition: transform 0.15s ease, background-color 0.2s;
+        }
+
+        .action-btn:active .icon-box {
+            transform: scale(0.88);
+        }
+
+        .icon-box.active {
+            background: #10b981;
+            border-color: #10b981;
+            box-shadow: 0 0 12px rgba(16, 185, 129, 0.5);
+        }
+
+        .btn-label {
+            font-size: 11px;
+            color: #fff;
+            text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+            font-weight: 500;
+        }
+
+        /* 双击红心动效 */
+        .heart {
+            position: absolute;
+            font-size: 55px;
+            color: #ef4444;
+            pointer-events: none;
+            animation: heart-pop 0.8s ease-out forwards;
+            z-index: 40;
+            transform: translate(-50%, -50%) scale(0);
+        }
+
+        @keyframes heart-pop {
+            0% { transform: translate(-50%, -50%) scale(0); opacity: 0; }
+            40% { transform: translate(-50%, -50%) scale(1.2); opacity: 1; }
+            70% { transform: translate(-50%, -50%) scale(1); opacity: 0.8; }
+            100% { transform: translate(-50%, -100%) scale(1.4); opacity: 0; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="app-container" id="app">
+    <!-- 顶部状态提示 -->
+    <div class="top-bar">
+        <div class="status-badge" id="statusBadge"></div>
+    </div>
+
+    <!-- 加载中遮罩 -->
+    <div id="loadingMask" class="loading-mask">
+        <div class="spinner"></div>
+        <div id="loadingText" class="loading-text">正在寻找视频...</div>
+    </div>
+
+    <!-- 播放/暂停大按钮 -->
+    <div class="center-play-btn" id="centerPlayBtn"></div>
+
+    <!-- 核心视频播放器 -->
+    <video 
+        id="videoPlayer" 
+        playsinline 
+        webkit-playsinline 
+        x5-video-player-type="h5-page"
+        preload="auto"
+    ></video>
+
+    <!-- 右侧操作栏 -->
+    <div class="side-actions" id="sideActions">
+        <button class="action-btn" id="btnNext">
+            <div class="icon-box">⚡</div>
+            <span class="btn-label">下一个</span>
+        </button>
+
+        <button class="action-btn" id="btnAuto">
+            <div class="icon-box" id="autoIconBox">🔄</div>
+            <span class="btn-label" id="autoLabel">连播: 关</span>
+        </button>
+
+        <button class="action-btn" id="btnMute">
+            <div class="icon-box" id="muteIconBox">🔊</div>
+            <span class="btn-label" id="muteLabel">声音</span>
+        </button>
+    </div>
+</div>
+
+<script>
+    const API_URL = 'http://dovis.work/HTML/api/VideoUrl.php';
+    const video = document.getElementById('videoPlayer');
+    const loadingMask = document.getElementById('loadingMask');
+    const loadingText = document.getElementById('loadingText');
+    const statusBadge = document.getElementById('statusBadge');
+    const centerPlayBtn = document.getElementById('centerPlayBtn');
+    const autoIconBox = document.getElementById('autoIconBox');
+    const autoLabel = document.getElementById('autoLabel');
+    const muteIconBox = document.getElementById('muteIconBox');
+    const muteLabel = document.getElementById('muteLabel');
+    const app = document.getElementById('app');
+
+    let isAutoPlayNext = false;
+    let timeoutTimer = null;
+    let toastTimer = null;
+    let isFetching = false;
+    let hasUserInteracted = false;
+
+    // --- 历史记录状态管理 ---
+    const MAX_HISTORY = 3;         // 最多回退 3 次
+    const videoHistory = [];       // 历史队列：最多保留 4 个（当前视频 + 3个历史）
+    let historyIndex = -1;         // 当前正在播放的历史位置索引
+
+    // 状态提示（Toast）
+    function showToast(text, duration = 1800) {
+        if (!text) return;
+        statusBadge.innerText = text;
+        statusBadge.classList.add('show');
+        
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+            statusBadge.classList.remove('show');
+        }, duration);
+    }
+
+    // 1. 超时检测
+    function startTimeoutWatch() {
+        stopTimeoutWatch();
+        timeoutTimer = setTimeout(() => {
+            showToast('加载超时，正在自动换源...');
+            fetchNextVideo();
+        }, 3000);
+    }
+
+    function stopTimeoutWatch() {
+        if (timeoutTimer) {
+            clearTimeout(timeoutTimer);
+            timeoutTimer = null;
+        }
+    }
+
+    // 2. 连续自动播放模式切换
+    function toggleAutoPlay(e) {
+        if (e) e.stopPropagation();
+        isAutoPlayNext = !isAutoPlayNext;
+        if (isAutoPlayNext) {
+            autoIconBox.classList.add('active');
+            autoLabel.innerText = '连播: 开';
+            showToast('已开启：播完自动切下一个');
+        } else {
+            autoIconBox.classList.remove('active');
+            autoLabel.innerText = '连播: 关';
+            showToast('已关闭：当前视频单曲循环');
+        }
+    }
+
+    // 3. 声音控制
+    function toggleMute(e) {
+        if (e) e.stopPropagation();
+        hasUserInteracted = true;
+        video.muted = !video.muted;
+        updateMuteUI();
+    }
+
+    function updateMuteUI() {
+        if (video.muted) {
+            muteIconBox.innerText = '🔇';
+            muteLabel.innerText = '静音';
+            showToast('已静音');
+        } else {
+            muteIconBox.innerText = '🔊';
+            muteLabel.innerText = '声音';
+            showToast('声音已开启');
+        }
+    }
+
+    // 4. 视频播放 / 暂停切换
+    function doPlay() {
+        hasUserInteracted = true;
+        centerPlayBtn.style.display = 'none';
+        video.play().then(() => {
+            showToast('正在播放');
+        }).catch(() => {
+            video.muted = true;
+            updateMuteUI();
+            video.play();
+        });
+    }
+
+    function doPause() {
+        video.pause();
+        centerPlayBtn.style.display = 'flex';
+        showToast('已暂停');
+    }
+
+    function togglePlayPause() {
+        if (video.paused) {
+            doPlay();
+        } else {
+            doPause();
+        }
+    }
+
+    // 5. 加载特定 URL 的视频
+    function loadVideoSource(url, isPrev = false) {
+        startTimeoutWatch();
+        loadingMask.style.display = 'flex';
+        loadingText.innerText = isPrev ? '返回上一个视频...' : '正在加载视频...';
+        centerPlayBtn.style.display = 'none';
+
+        video.src = url;
+        video.load();
+
+        if (!hasUserInteracted) {
+            video.muted = true;
+            updateMuteUI();
+        }
+
+        video.play().then(() => {
+            stopTimeoutWatch();
+            loadingMask.style.display = 'none';
+        }).catch(() => {
+            stopTimeoutWatch();
+            loadingMask.style.display = 'none';
+            centerPlayBtn.style.display = 'flex';
+            showToast('点击屏幕开始播放', 3000);
+        });
+    }
+
+    // 6. 下滑：播放上一个视频（最多3次）
+    function playPreviousVideo() {
+        if (historyIndex > 0) {
+            historyIndex--;
+            const prevUrl = videoHistory[historyIndex];
+            const remainingBack = historyIndex; // 还能回退几次
+            showToast(`正在播放上一个 (还可回退${remainingBack}次)`);
+            loadVideoSource(prevUrl, true);
+        } else {
+            showToast('⚠️ 已经到顶了，最多回看3个视频');
+        }
+    }
+
+    // 7. 上滑 / 点击下一个：播放下一个视频
+    async function fetchNextVideo(isManual = false) {
+        if (isFetching) return;
+
+        // 如果用户之前回退过，此时上滑先回到之前看过的历史视频
+        if (historyIndex < videoHistory.length - 1) {
+            historyIndex++;
+            const nextUrl = videoHistory[historyIndex];
+            showToast('切换到下一个');
+            loadVideoSource(nextUrl);
+            return;
+        }
+
+        // 已经是最新的视频，从接口请求新视频
+        isFetching = true;
+        startTimeoutWatch();
+
+        loadingMask.style.display = 'flex';
+        loadingText.innerText = isManual ? '正在切换视频...' : '正在加载视频...';
+        centerPlayBtn.style.display = 'none';
+
+        try {
+            const response = await fetch(`${API_URL}?_t=${Date.now()}`);
+            if (!response.ok) throw new Error('请求异常');
+
+            const data = await response.json();
+
+            if (data.code === 1 && data.url) {
+                // 存入历史记录，保持队列最多 MAX_HISTORY + 1 个
+                videoHistory.push(data.url);
+                if (videoHistory.length > MAX_HISTORY + 1) {
+                    videoHistory.shift(); // 移除最早超出的历史
+                }
+                historyIndex = videoHistory.length - 1;
+
+                loadVideoSource(data.url);
+            } else {
+                throw new Error('解析失败');
+            }
+        } catch (err) {
+            setTimeout(() => {
+                isFetching = false;
+                fetchNextVideo();
+            }, 800);
+        } finally {
+            isFetching = false;
+        }
+    }
+
+    // 8. 播放器事件
+    video.addEventListener('loadeddata', () => {
+        stopTimeoutWatch();
+        loadingMask.style.display = 'none';
+    });
+
+    video.addEventListener('playing', () => {
+        stopTimeoutWatch();
+        loadingMask.style.display = 'none';
+        centerPlayBtn.style.display = 'none';
+        showToast('上滑下一个 / 下滑上一个', 1500);
+    });
+
+    video.addEventListener('waiting', () => {
+        startTimeoutWatch();
+    });
+
+    // 播放结束处理：连播开则切下一个，连播关则循环播放当前视频
+    video.addEventListener('ended', () => {
+        if (isAutoPlayNext) {
+            showToast('播完自动切下一个...');
+            fetchNextVideo();
+        } else {
+            video.currentTime = 0;
+            video.play();
+        }
+    });
+
+    video.addEventListener('error', () => {
+        stopTimeoutWatch();
+        showToast('链接失效，自动切换中...');
+        fetchNextVideo();
+    });
+
+    // 9. 阻止按钮冒泡
+    document.getElementById('sideActions').addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+    document.getElementById('sideActions').addEventListener('touchend', (e) => e.stopPropagation(), { passive: true });
+    
+    document.getElementById('btnNext').addEventListener('click', (e) => { e.stopPropagation(); fetchNextVideo(true); });
+    document.getElementById('btnAuto').addEventListener('click', toggleAutoPlay);
+    document.getElementById('btnMute').addEventListener('click', toggleMute);
+    
+    centerPlayBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        doPlay();
+    });
+    centerPlayBtn.addEventListener('touchend', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        doPlay();
+    });
+
+    // 10. 屏幕手势交互（上滑下一个，下滑上一个，单击暂停，双击点赞）
+    let startX = 0;
+    let startY = 0;
+    let lastTapTime = 0;
+
+    app.addEventListener('touchstart', (e) => {
+        startX = e.changedTouches[0].screenX;
+        startY = e.changedTouches[0].screenY;
+    }, { passive: true });
+
+    app.addEventListener('touchend', (e) => {
+        const endX = e.changedTouches[0].screenX;
+        const endY = e.changedTouches[0].screenY;
+        const diffY = startY - endY;
+        const diffX = startX - endX;
+
+        // 垂直滑动手势判定（距离 > 50px）
+        if (Math.abs(diffY) > 50 && Math.abs(diffY) > Math.abs(diffX)) {
+            hasUserInteracted = true;
+            if (diffY > 0) {
+                // 上滑 -> 下一个视频
+                fetchNextVideo(true);
+            } else {
+                // 下滑 -> 上一个视频
+                playPreviousVideo();
+            }
+            return;
+        }
+
+        // 单击 / 双击判定（微小位移 < 12px）
+        if (Math.abs(diffX) < 12 && Math.abs(diffY) < 12) {
+            const now = Date.now();
+            if (now - lastTapTime < 280) {
+                createHeart(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+                lastTapTime = 0;
+            } else {
+                lastTapTime = now;
+                setTimeout(() => {
+                    if (lastTapTime !== 0) {
+                        togglePlayPause();
+                        lastTapTime = 0;
+                    }
+                }, 280);
+            }
+        }
+    });
+
+    function createHeart(x, y) {
+        const heart = document.createElement('div');
+        heart.className = 'heart';
+        heart.innerHTML = '❤️';
+        heart.style.left = `${x}px`;
+        heart.style.top = `${y}px`;
+        app.appendChild(heart);
+        setTimeout(() => heart.remove(), 800);
+    }
+
+    // 初始化加载第一个视频
+    window.addEventListener('DOMContentLoaded', () => {
+        fetchNextVideo();
+    });
+</script>
+
+</body>
+</html>
